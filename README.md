@@ -24,7 +24,7 @@ A static site showing how ICLR 2027 review scores are distributed overall and wi
 gh workflow run update.yml -R winfredtai/iclr2027-score-stats
 ```
 
-The run fetches the latest scores, commits `docs/data/`, and redeploys the site. The full fetch takes about 15–20 minutes. This option needs the repo secrets `OPENREVIEW_USERNAME` and `OPENREVIEW_PASSWORD`.
+The run fetches the latest scores, commits `docs/data/`, and redeploys the site. The whole run takes about 3–5 minutes. This option needs the repo secrets `OPENREVIEW_USERNAME` and `OPENREVIEW_PASSWORD`.
 
 **Option B: local.** Put your credentials in a `.env` file in the repo root. The file is git-ignored.
 
@@ -47,13 +47,13 @@ Everything uses only the Python standard library (3.9+), so there is nothing to 
 
 | Step | File | What it does |
 |---|---|---|
-| Fetch | `scripts/fetch.py` | Logs in to the OpenReview API v2 and pages through `ICLR.cc/2027/Conference/-/Edit`, using `select` so that only score fields come back, with no review text. That is about 169k notes and roughly 70 MB in total. It writes `data/raw/latest.json`, which is git-ignored. |
+| Fetch | `scripts/fetch.py` | Logs in to the OpenReview API v2 and pages through submissions sorted by number with `details=directReplies`, which brings in each paper's official reviews. That is 43 pages of 1,000, about 2 s each on the server and roughly 750 MB downloaded in total. Only the score fields are kept. It writes `data/raw/latest.json`, which is git-ignored. |
 | Build | `scripts/build.py` | Computes per-area statistics, writes `docs/data/stats.json` and `docs/data/top_papers.json`, and appends a summary row to `docs/data/history.json`. |
 | Reference | `scripts/fetch_ref_2026.py` | One-off script that computes the ICLR 2026 acceptance rate per primary area and writes `docs/data/ref_iclr2026.json`. |
 | Site | `docs/` | Plain HTML, CSS and JS with no build step. Charts are drawn as SVG from the JSON files. |
 | CI | `.github/workflows/update.yml` | Manual `workflow_dispatch` refresh, plus a Pages deploy on every push to `docs/`. |
 
-Anonymous OpenReview API requests for notes now get a "challenge" 403, which is why the fetch logs in.
+Anonymous OpenReview API requests for notes now get a "challenge" 403, which is why the fetch logs in. The fetch used to make one sorted query over the venue-wide `/-/Edit` invitation, about 169k notes. Since early December 2026, OpenReview rejects that query with `MaxTimeMSExpired`, because it exceeds their roughly 10 s database time limit. The fetch now uses the per-submission pages described above, and it waits and retries if `MaxTimeMSExpired` comes back.
 
 ## Definitions
 

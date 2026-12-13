@@ -70,6 +70,12 @@ class Client:
                     print(f"  HTTP {e.code} ({name}); retrying in {wait}s", flush=True)
                     time.sleep(wait)
                     continue
+                if name == "MaxTimeMSExpired" and attempt < retries - 1:
+                    # Server-side query timeout ("try again in a few minutes"): back off longer.
+                    wait = 15 * (2 ** attempt)
+                    print(f"  HTTP {e.code} ({name}); retrying in {wait}s", flush=True)
+                    time.sleep(wait)
+                    continue
                 raise OpenReviewError(f"HTTP {e.code} {name}: {err.get('message')}") from None
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
                 wait = delay * (2 ** attempt)

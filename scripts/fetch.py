@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Fetch every ICLR 2027 submission + official review score from OpenReview.
 
-Uses one paged query over the venue's meta-invitation (`/-/Edit`), which returns
-submissions and official reviews together. `select` keeps only the fields we need
-(no review text), so the whole venue is ~70 MB instead of ~1 GB.
+Pages through submissions sorted by number with `details=directReplies`, the
+pattern OpenReview documents for pulling a venue's reviews. Official reviews are
+direct replies to the submission, so each page brings its papers' reviews along.
+Only the score fields are kept; the review text is dropped right after download.
+
+(Until Dec 2026 this used a single sorted query over the venue meta-invitation
+`/-/Edit`; OpenReview now rejects that with `MaxTimeMSExpired`, because sorting or
+deep-paging ~170k notes exceeds its ~10 s query limit. Submission pages take ~2 s.)
 
 Credentials come from env vars OPENREVIEW_USERNAME / OPENREVIEW_PASSWORD
 (a local `.env` file in the repo root is loaded automatically).
@@ -25,11 +30,6 @@ import orapi  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 VENUE = "ICLR.cc/2027/Conference"
 SCORE_FIELDS = ["rating", "confidence", "soundness", "presentation", "informativeness"]
-SELECT = ",".join(
-    ["id", "forum", "number", "invitations", "tcdate", "tmdate"]
-    + [f"content.{f}" for f in SCORE_FIELDS]
-    + ["content.title", "content.primary_area", "content.venueid"]
-)
 
 
 def as_int(v):
@@ -68,75 +68,67 @@ def main():
     print("Logged in to OpenReview.", flush=True)
 
     started = datetime.now(timezone.utc)
-    sub_inv = f"{args.venue}/-/Submission"
     review_suffix = "/-/Official_Review"
 
-    papers = {}  # forum id -> paper record
-    reviews = {}  # review id -> (forum, scores)
-    other = Counter()
-    seen = set()
+    papers = {}  # submission id -> paper record
+    n_reviews = 0
+    other = Counter()  # other direct-reply types, for the log only
     total = None
     offset = 0
     t0 = time.time()
     while True:
         res = client.get(
             "/notes",
-            invitation=f"{args.venue}/-/Edit",
-            sort="tcdate:asc",
+            invitation=f"{args.venue}/-/Submission",
+            sort="number:asc",
             limit=args.page_size,
             offset=offset,
-            select=SELECT,
+            details="directReplies",
         )
         notes = res.get("notes", [])
         if total is None:
             total = res.get("count")
         for n in notes:
-            if n["id"] in seen:
-                continue
-            seen.add(n["id"])
-            invs = n.get("invitations", [])
-            if sub_inv in invs:
-                papers[n["id"]] = {
-                    "id": n["id"],
-                    "number": n.get("number"),
-                    "title": cval(n, "title"),
-                    "area": cval(n, "primary_area"),
-                    "venueid": cval(n, "venueid"),
-                }
-            elif any(i.endswith(review_suffix) for i in invs):
-                scores = {f: as_int(cval(n, f)) for f in SCORE_FIELDS}
-                reviews[n["id"]] = {"forum": n.get("forum"), "modified": n.get("tmdate") != n.get("tcdate"), **scores}
-            else:
-                other[next((i.split("/-/")[-1] for i in invs if not i.endswith("/-/Edit")), "?")] += 1
+            revs = []
+            for rep in (n.get("details") or {}).get("directReplies") or []:
+                invs = rep.get("invitations", [])
+                if any(i.endswith(review_suffix) for i in invs):
+                    revs.append({
+                        **{f: as_int(cval(rep, f)) for f in SCORE_FIELDS},
+                        "modified": rep.get("tmdate") != rep.get("tcdate"),
+                    })
+                else:
+                    other[next((i.split("/-/")[-1] for i in invs if not i.endswith("/-/Edit")), "?")] += 1
+            if n["id"] not in papers:
+                n_reviews += len(revs)
+            papers[n["id"]] = {
+                "id": n["id"],
+                "number": n.get("number"),
+                "title": cval(n, "title"),
+                "area": cval(n, "primary_area"),
+                "venueid": cval(n, "venueid"),
+                "reviews": revs,
+            }
         offset += len(notes)
         elapsed = time.time() - t0
-        print(f"  {offset:>7,} / {total or '?':>} notes  ({len(papers):,} submissions, {len(reviews):,} reviews)  {elapsed:5.0f}s", flush=True)
+        print(f"  {offset:>6,} / {total or '?':>} submissions  ({n_reviews:,} reviews so far)  {elapsed:4.0f}s", flush=True)
         if not notes or (total is not None and offset >= total):
             break
         time.sleep(args.pause)
 
-    # Attach reviews to submissions.
-    orphan = 0
-    for p in papers.values():
-        p["reviews"] = []
-    for rid, r in reviews.items():
-        p = papers.get(r["forum"])
-        if p is None:
-            orphan += 1
-            continue
-        p["reviews"].append({k: r[k] for k in ["rating", "confidence", "soundness", "presentation", "informativeness", "modified"]})
-
+    n_reviews = sum(len(p["reviews"]) for p in papers.values())
     status = Counter((p["venueid"] or "").rsplit("/", 1)[-1] for p in papers.values())
-    print(f"Done in {time.time() - t0:.0f}s: {len(papers):,} submissions, {len(reviews):,} reviews, "
-          f"{orphan} orphan reviews, other note types: {dict(other)}")
+    print(f"Done in {time.time() - t0:.0f}s: {len(papers):,} submissions, {n_reviews:,} reviews, "
+          f"other direct replies: {dict(other)}")
     print(f"Submission status: {dict(status)}")
-    if total is not None and len(seen) < total * 0.98:
-        sys.exit(f"Only got {len(seen):,} of {total:,} notes; aborting so a partial snapshot is not published.")
+    if total is not None and len(papers) < total * 0.98:
+        sys.exit(f"Only got {len(papers):,} of {total:,} submissions; aborting so a partial snapshot is not published.")
 
     out = {
         "venue": args.venue,
         "fetched_at": started.isoformat(timespec="seconds"),
-        "n_notes": len(seen),
+        "n_submissions": len(papers),
+        "n_reviews": n_reviews,
         "papers": sorted(papers.values(), key=lambda p: p["number"] or 0),
     }
     outdir = Path(args.out)
