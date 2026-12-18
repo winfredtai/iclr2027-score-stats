@@ -3,6 +3,8 @@
 
 Writes docs/data/stats.json (current snapshot) and appends a summary row to
 docs/data/history.json so score drift during the rebuttal can be tracked.
+Once decisions are public it also writes decisions.json / decision_papers.json
+(see decisions.py) for the acceptance page.
 """
 import argparse
 import json
@@ -11,6 +13,8 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+import decisions
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS_DATA = ROOT / "docs" / "data"
@@ -108,7 +112,7 @@ def load_ref():
     return {a: v["accept_rate"] for a, v in ref["areas"].items()}, ref.get("overall", {}).get("accept_rate")
 
 
-def write_top_papers(out_dir, active, fetched_at, as_of_et):
+def write_top_papers(out_dir, active, fetched_at, as_of_et, decided=None):
     """List every active paper with average >= TOP_MIN, flagging movement since the last snapshot."""
     path = out_dir / "top_papers.json"
     prev = None  # id -> average in the previous snapshot's list
@@ -136,6 +140,13 @@ def write_top_papers(out_dir, active, fetched_at, as_of_et):
             "r": sorted(p["ratings"], reverse=True),
             "avg": avg,
         }
+        if decided and p["id"] in decided:
+            acc, cond, tier = decided[p["id"]]
+            rec["d"] = 1 if acc else 0
+            if cond:
+                rec["c"] = 1
+            if tier:
+                rec["tier"] = tier
         if prev is not None:
             if p["id"] not in prev:
                 rec["new"] = True  # was below the cut-off (or not yet reviewed) last snapshot
@@ -174,7 +185,10 @@ def main():
     for p in raw["papers"]:
         st = (p.get("venueid") or "").rsplit("/", 1)[-1]
         status[st] += 1
-        if p.get("venueid") != f"{venue}/Submission":
+        # Active = still in the reviewed pool: not withdrawn, not desk rejected. After
+        # decisions OpenReview moves venueid to the venue id (accepted) or
+        # .../Rejected_Submission, and those papers must stay in the statistics.
+        if st in ("Withdrawn_Submission", "Desk_Rejected_Submission"):
             continue
         revs = [r for r in p["reviews"] if r.get("rating") is not None]
         ratings = [r["rating"] for r in revs]
@@ -200,6 +214,10 @@ def main():
         vals = [r.get(f) for p in raw["papers"] for r in p["reviews"] if r.get(f) is not None]
         ranges[f] = [min(vals), max(vals)] if vals else None
 
+    out_dir.mkdir(parents=True, exist_ok=True)
+    decided, dec_groups = decisions.write_decisions(
+        out_dir, raw, ROOT, AREA_SHORT, BIN_EDGES, bin_index, DOCS_DATA / "ref_iclr2026.json")
+
     ref_rates, ref_overall = load_ref()
     groups = [summarize(active, "All areas", "All primary areas", "all", ref_overall)]
     by_area = {}
@@ -209,6 +227,12 @@ def main():
         groups.append(summarize(ps, AREA_SHORT.get(area, area), area, area, ref_rates.get(area)))
     # Areas sorted by mean average score, high -> low (All areas stays first).
     groups[1:] = sorted(groups[1:], key=lambda g: -(g["mean"] or 0))
+    # Acceptance by exact average, for the score lookup on the main page.
+    for g in groups:
+        d = dec_groups.get(g["key"])
+        if d:
+            g["accept"] = {"rate_decided": d["rate_decided"], "cutoff": d["cutoff"],
+                           "by_avg": d["by_avg"], "by_bin": d["by_bin"]}
 
     allg = groups[0]
     stats = {
@@ -220,7 +244,7 @@ def main():
         "score_ranges": ranges,
         "counts": {
             "submissions_total": len(raw["papers"]),
-            "active": status.get("Submission", 0),
+            "active": len(active),
             "withdrawn": status.get("Withdrawn_Submission", 0),
             "withdrawn_with_reviews": withdrawn_reviewed,
             "desk_rejected": status.get("Desk_Rejected_Submission", 0),
@@ -231,10 +255,13 @@ def main():
         },
         "groups": groups,
     }
-    out_dir.mkdir(parents=True, exist_ok=True)
+    if dec_groups:
+        dc = dec_groups["all"]["counts"]
+        stats["decisions"] = {k: dc[k] for k in ("decided", "accepted", "conditional", "rejected", "pending")}
+        stats["decisions"]["rate_decided"] = dec_groups["all"]["rate_decided"]
     (out_dir / "stats.json").write_text(json.dumps(stats, indent=1))
 
-    write_top_papers(out_dir, active, raw["fetched_at"], as_of_et)
+    write_top_papers(out_dir, active, raw["fetched_at"], as_of_et, decided)
 
     hist_path = out_dir / "history.json"
     history = json.loads(hist_path.read_text()) if hist_path.exists() else []

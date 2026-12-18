@@ -4,15 +4,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ICLR 2027 Review Score Statistics</title>
-  <meta name="description" content="Distribution of ICLR 2027 review scores by primary area, from public OpenReview reviews. Updated by hand throughout the review process.">
+  <meta name="description" content="Distribution of ICLR 2027 review scores by primary area, from public OpenReview reviews, with acceptance rates by score now that decisions are out.">
   <link rel="stylesheet" href="assets/style.css">
 </head>
 <body>
 <div class="wrap">
   <header>
-    <span class="pill">ICLR 2027 · Reviewer-AC Discussion and Meta-reviewing</span>
+    <span class="pill">ICLR 2027 · Decisions Released</span>
     <h1>Review Score Statistics by Area</h1>
     <p class="asof">Data as of <strong id="asof">…</strong> · scraped from public OpenReview reviews</p>
+    <nav class="pages" aria-label="Pages">
+      <a href="index.html" class="on" aria-current="page">Review scores</a>
+      <a href="accept.html" id="to-accept">Decisions &amp; acceptance</a>
+    </nav>
     <nav class="toc">
       <a href="#lookup">Score lookup</a>
       <a href="#overall">Overall</a>
@@ -36,7 +40,7 @@
 
   <section id="lookup" class="lookup">
     <h2>Where does a score rank?</h2>
-    <p class="sub">Enter a paper's average rating to see what share of papers in the selected area have the same or a higher average.</p>
+    <p class="sub">Enter a paper's average rating to see what share of papers in the selected area have the same or a higher average, and how many papers with that average were accepted.</p>
     <div class="card">
       <form id="lookup-form" onsubmit="return false">
         <label>Average rating (1–4)
@@ -104,6 +108,13 @@
             <option value="4.00">= 4.00</option>
           </select>
         </label>
+        <label id="tp-dec-wrap" hidden>Decision
+          <select id="tp-dec">
+            <option value="" selected>All</option>
+            <option value="1">Accepted</option>
+            <option value="0">Rejected</option>
+          </select>
+        </label>
         <label>Search titles
           <input id="tp-q" type="search" placeholder="e.g. diffusion" class="wide">
         </label>
@@ -130,8 +141,8 @@
         <li><b>Which papers count.</b> Active submissions with at least one public official review. Withdrawn and desk-rejected papers are excluded. Papers that withdraw after seeing their reviews tend to score low, so averages may drift upward over time as they leave the pool.</li>
         <li><b>High-scoring papers.</b> Each refresh saves the list of active submissions with an average of 3.00 or higher, with titles linked to OpenReview. <em>New</em> means the paper was below 3.00 at the previous refresh. ▲ / ▼ means its average changed since then. Papers that drop below 3.00 or are withdrawn leave the list.</li>
         <li><b>Areas.</b> The primary area the authors picked at submission (21 areas).</li>
-        <li><b>ICLR 2026 accept rate.</b> Accepted ÷ (accepted + rejected + withdrawn) for the same primary area at ICLR 2026, from OpenReview decisions, with desk-rejected papers excluded. That came to 28% overall; counting only papers that received a decision, it was 39%. It is for reference only. Some papers in the current pool will still withdraw, so the eventual acceptance rate among today's active papers will fall between these two figures.</li>
-        <li><b>Scores are not final.</b> The author–reviewer discussion ended on Nov 18, 2026. Reviewers can still change their ratings during the reviewer–AC discussion and meta-reviewing (Nov 19 – Dec 16, 2026). Final decisions are due Dec 16, 2026.</li>
+        <li><b>ICLR 2026 accept rate.</b> Accepted ÷ (accepted + rejected + withdrawn) for the same primary area at ICLR 2026, from OpenReview decisions, with desk-rejected papers excluded. That came to 28% overall; counting only papers that received a decision, it was 39%. ICLR 2027's own rates, by area and by score, are on the <a href="accept.html">Decisions &amp; acceptance</a> page.</li>
+        <li><b>Decisions.</b> Final decisions were released on Dec 16, 2026. The ratings shown here are the final ones. The score lookup's acceptance figure and the Decision column count conditional accepts as accepted.</li>
       </ul>
     </div>
   </section>
@@ -142,6 +153,7 @@
   </footer>
 </div>
 <div id="tooltip" role="status"></div>
+<script src="assets/common.js"></script>
 <script src="assets/app.js"></script>
 </body>
 </html>

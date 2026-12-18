@@ -5,6 +5,8 @@ Pages through submissions sorted by number with `details=directReplies`, the
 pattern OpenReview documents for pulling a venue's reviews. Official reviews are
 direct replies to the submission, so each page brings its papers' reviews along.
 Only the score fields are kept; the review text is dropped right after download.
+Once decisions are out, the same pages also carry each paper's `Decision` reply
+(decision string + time) and whether a meta-review exists.
 
 (Until Dec 2026 this used a single sorted query over the venue meta-invitation
 `/-/Edit`; OpenReview now rejects that with `MaxTimeMSExpired`, because sorting or
@@ -46,6 +48,10 @@ def as_int(v):
         return None
 
 
+def ms_iso(ms):
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat(timespec="seconds") if ms else None
+
+
 def cval(note, key):
     v = note.get("content", {}).get(key)
     return v.get("value") if isinstance(v, dict) else v
@@ -69,6 +75,8 @@ def main():
 
     started = datetime.now(timezone.utc)
     review_suffix = "/-/Official_Review"
+    decision_suffix = "/-/Decision"
+    meta_suffix = "/-/Meta_Review"
 
     papers = {}  # submission id -> paper record
     n_reviews = 0
@@ -90,6 +98,8 @@ def main():
             total = res.get("count")
         for n in notes:
             revs = []
+            decision = None  # latest Decision reply
+            has_meta = False
             for rep in (n.get("details") or {}).get("directReplies") or []:
                 invs = rep.get("invitations", [])
                 if any(i.endswith(review_suffix) for i in invs):
@@ -97,6 +107,11 @@ def main():
                         **{f: as_int(cval(rep, f)) for f in SCORE_FIELDS},
                         "modified": rep.get("tmdate") != rep.get("tcdate"),
                     })
+                elif any(i.endswith(decision_suffix) for i in invs):
+                    if decision is None or (rep.get("tmdate") or 0) > (decision.get("tmdate") or 0):
+                        decision = rep
+                elif any(i.endswith(meta_suffix) for i in invs):
+                    has_meta = True
                 else:
                     other[next((i.split("/-/")[-1] for i in invs if not i.endswith("/-/Edit")), "?")] += 1
             if n["id"] not in papers:
@@ -107,7 +122,12 @@ def main():
                 "title": cval(n, "title"),
                 "area": cval(n, "primary_area"),
                 "venueid": cval(n, "venueid"),
+                # Public venue string; after decisions it may carry the tier ("ICLR 2027 Oral").
+                "venue": cval(n, "venue"),
                 "reviews": revs,
+                "decision": cval(decision, "decision") if decision else None,
+                "decision_time": ms_iso(decision.get("tcdate") or decision.get("cdate")) if decision else None,
+                "has_metareview": has_meta,
             }
         offset += len(notes)
         elapsed = time.time() - t0
@@ -121,6 +141,9 @@ def main():
     print(f"Done in {time.time() - t0:.0f}s: {len(papers):,} submissions, {n_reviews:,} reviews, "
           f"other direct replies: {dict(other)}")
     print(f"Submission status: {dict(status)}")
+    decisions = Counter(p["decision"] for p in papers.values() if p["decision"])
+    if decisions:
+        print(f"Decisions: {dict(decisions)}; meta-reviews: {sum(p['has_metareview'] for p in papers.values()):,}")
     if total is not None and len(papers) < total * 0.98:
         sys.exit(f"Only got {len(papers):,} of {total:,} submissions; aborting so a partial snapshot is not published.")
 

@@ -1,71 +1,15 @@
-/* ICLR 2027 score stats: renders everything from data/stats.json + data/history.json. */
+/* ICLR 2027 score stats: renders index.html from data/stats.json + data/history.json (helpers in common.js). */
 (function () {
   "use strict";
 
-  const SVGNS = "http://www.w3.org/2000/svg";
+  const { el, svg, svgText, colPath, attachTip, fmtInt, pct, pctSmart, f2, forumUrl, downloadCsv, slug, whenNear, decisionText, decisionBadge } = window.Site;
   const RATING_LABELS = ["Clear reject", "Leaning reject", "Leaning accept", "Clear accept"];
-  const fmtInt = (n) => n.toLocaleString("en-US");
-  const pct = (x, d = 1) => (x == null ? "–" : (x * 100).toFixed(d) + "%");
-  const pctSmart = (x) => (x == null ? "–" : x >= 0.1 ? (x * 100).toFixed(0) + "%" : (x * 100).toFixed(1) + "%");
-  const f2 = (x) => (x == null ? "–" : x.toFixed(2));
 
   // Abstract registrations for ICLR 2027. Not available from the scraped data, so it is set by hand.
   const ABSTRACT_SUBMISSIONS = 62288;
 
   let S = null; // stats
   let H = []; // history
-
-  // ---------- DOM helpers ----------
-  function el(tag, attrs, ...kids) {
-    const e = document.createElement(tag);
-    if (attrs) for (const [k, v] of Object.entries(attrs)) {
-      if (k === "class") e.className = v;
-      else if (k === "text") e.textContent = v;
-      else if (k === "style") e.setAttribute("style", v);
-      else e.setAttribute(k, v);
-    }
-    for (const k of kids) if (k != null) e.append(k);
-    return e;
-  }
-  function svg(tag, attrs) {
-    const e = document.createElementNS(SVGNS, tag);
-    if (attrs) for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-    return e;
-  }
-  function svgText(x, y, str, attrs) {
-    const t = svg("text", Object.assign({ x, y }, attrs || {}));
-    t.textContent = str;
-    return t;
-  }
-  // Column with 4px rounded top, square bottom.
-  function colPath(x, y, w, h) {
-    const r = Math.min(4, w / 2, h);
-    if (h <= 0) return "";
-    return `M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${y + h} Z`;
-  }
-
-  // ---------- Tooltip ----------
-  const tip = document.getElementById("tooltip");
-  function showTip(evt, lines) {
-    tip.replaceChildren();
-    lines.forEach(([cls, s]) => tip.append(el("div", { class: cls, text: s })));
-    tip.style.display = "block";
-    moveTip(evt);
-  }
-  function moveTip(evt) {
-    const pad = 14, r = tip.getBoundingClientRect();
-    let x = evt.clientX + pad, y = evt.clientY + pad;
-    if (x + r.width > window.innerWidth - 8) x = evt.clientX - r.width - pad;
-    if (y + r.height > window.innerHeight - 8) y = evt.clientY - r.height - pad;
-    tip.style.left = x + "px";
-    tip.style.top = y + "px";
-  }
-  function hideTip() { tip.style.display = "none"; }
-  function attachTip(node, linesFn, activeNode) {
-    node.addEventListener("pointerenter", (e) => { showTip(e, linesFn()); if (activeNode) activeNode.classList.add("active"); });
-    node.addEventListener("pointermove", moveTip);
-    node.addEventListener("pointerleave", () => { hideTip(); if (activeNode) activeNode.classList.remove("active"); });
-  }
 
   // ---------- Stats helpers ----------
   const binLabel = (i) => {
@@ -97,11 +41,15 @@
       ["Reviews", fmtInt(g.n_reviews), `${(g.n_reviews / g.n_reviewed).toFixed(2)} per paper on average`],
       ["Mean paper average", f2(g.mean), `median ${f2(g.median)} · IQR ${f2(g.q1)}–${f2(g.q3)}`],
       ["Average ≥ 2.5", pct(g.share_ge["2.50"]), `≥ 3.0: ${pct(g.share_ge["3.00"])}`],
-      ["Withdrawn so far", fmtInt(c.withdrawn), `${fmtInt(c.desk_rejected)} desk rejected`],
+      ["Withdrawn", fmtInt(c.withdrawn), `${fmtInt(c.desk_rejected)} desk rejected`],
     ];
+    const D = S.decisions;
+    if (D && D.decided) tiles.push(["Accepted", fmtInt(D.accepted),
+      el("a", { href: "accept.html", text: `${pct(D.rate_decided)} of decided papers · details →` })]);
     const box = document.getElementById("tiles");
     box.replaceChildren(...tiles.map(([l, v, n]) =>
-      el("div", { class: "card tile" }, el("div", { class: "label", text: l }), el("div", { class: "value", text: v }), el("div", { class: "note", text: n }))));
+      el("div", { class: "card tile" }, el("div", { class: "label", text: l }), el("div", { class: "value", text: v }),
+        typeof n === "string" ? el("div", { class: "note", text: n }) : el("div", { class: "note" }, n))));
   }
 
   // ---------- Lookup ----------
@@ -125,6 +73,8 @@
     document.getElementById("area-sel").value = String(sel);
     document.getElementById("areabar").classList.toggle("selected", !isAll());
     document.getElementById("area-reset").hidden = isAll();
+    const toAccept = document.getElementById("to-accept");
+    if (toAccept) toAccept.href = "accept.html" + (isAll() ? "" : "?area=" + encodeURIComponent(g.key));
     document.getElementById("area-hint").textContent = isAll()
       ? "Pick an area to compare it with all areas, side by side, in every section."
       : `Showing all areas (left) vs. ${g.name} (right).`;
@@ -160,8 +110,34 @@
       el("p", { class: "muted", text: `${fmtInt(a.count)} of ${fmtInt(g.n_reviewed)} reviewed papers have an average ≥ ${xs}.` }),
     ];
     if (g.key !== "all") kids.push(el("p", { class: "muted", text: `Across all areas: top ${pct(all.share)} (${fmtInt(all.count)} of ${fmtInt(allGroup().n_reviewed)}).` }));
-    if (g.ref_2026_accept_rate != null) kids.push(el("p", { class: "muted", text: `For reference, ICLR 2026 accepted ${pct(g.ref_2026_accept_rate, 0)} of its non-desk-rejected submissions${g.key === "all" ? "" : " in this area"}.` }));
+    const acc = acceptedAt(g, x);
+    if (acc) {
+      const where = g.key === "all" ? "all areas" : g.name;
+      kids.push(el("p", { class: "acc-line" }, el("span", { class: "big", text: pct(acc.rate, 0) + " accepted" }),
+        document.createTextNode(acc.exact ? `with this exact average in ${where}` : `in the ${acc.label} interval in ${where}`)));
+      kids.push(el("p", { class: "muted", text: (acc.exact ? `${fmtInt(acc.k)} of ${fmtInt(acc.n)} decided papers with an average of ${xs} were accepted.`
+        : `No decided paper has an average of exactly ${xs}; ${fmtInt(acc.k)} of ${fmtInt(acc.n)} papers in ${acc.label} were accepted.`) + (acc.n < 30 ? " Few papers, so treat this as rough." : "") }));
+      if (g.key !== "all") {
+        const a2 = acceptedAt(allGroup(), x);
+        if (a2) kids.push(el("p", { class: "muted", text: `Across all areas: ${pct(a2.rate, 0)} (${fmtInt(a2.k)} of ${fmtInt(a2.n)}${a2.exact ? "" : ", " + a2.label}).` }));
+      }
+      kids.push(el("p", { class: "muted" }, el("a", { href: "accept.html" + (g.key === "all" ? "" : "?area=" + encodeURIComponent(g.key)) + "#by-score", text: "Acceptance by score, in detail →" })));
+    } else if (g.ref_2026_accept_rate != null) {
+      kids.push(el("p", { class: "muted", text: `For reference, ICLR 2026 accepted ${pct(g.ref_2026_accept_rate, 0)} of its non-desk-rejected submissions${g.key === "all" ? "" : " in this area"}.` }));
+    }
     out.replaceChildren(...kids);
+  }
+  // Acceptance among decided papers with exactly this average (or, if there are none, its interval).
+  function acceptedAt(g, x) {
+    if (!g.accept) return null;
+    const t = Math.round(x * 100) / 100;
+    const row = g.accept.by_avg.find(([a]) => Math.abs(a - t) < 1e-9);
+    if (row && row[1] > 0) return { exact: true, n: row[1], k: row[2], rate: row[2] / row[1] };
+    const e = S.bin_edges;
+    let i = e.findIndex((lo, j) => j < e.length - 1 && t < e[j + 1] - 1e-9);
+    if (i < 0) i = e.length - 2;
+    const [n, k] = g.accept.by_bin[i];
+    return n ? { exact: false, n, k, rate: k / n, label: binLabel(i) } : null;
   }
 
   // ---------- Histogram (single series) ----------
@@ -435,14 +411,15 @@
 
   // ---------- High-scoring papers ----------
   const TP_PAGE = 100;
-  let TP = null, tpShown = TP_PAGE, tpRows = [];
-  const forumUrl = (id) => "https://openreview.net/forum?id=" + encodeURIComponent(id);
+  let TP = null, tpShown = TP_PAGE, tpRows = [], tpHasDec = false;
 
   function tpFiltered() {
     const min = parseFloat(document.getElementById("tp-min").value);
     const area = isAll() ? -1 : TP.areas.indexOf(selGroup().name);
     const q = document.getElementById("tp-q").value.trim().toLowerCase();
-    return TP.papers.filter((p) => p.avg >= min - 1e-9 && (area < 0 || p.a === area) && (!q || p.t.toLowerCase().includes(q)));
+    const dec = document.getElementById("tp-dec").value; // "" | "1" | "0"
+    return TP.papers.filter((p) => p.avg >= min - 1e-9 && (area < 0 || p.a === area) && (!q || p.t.toLowerCase().includes(q))
+      && (!dec || p.d === +dec));
   }
   function deltaCell(p) {
     const td = el("td");
@@ -468,12 +445,16 @@
     const areaName = isAll() ? "all areas" : selGroup().name;
     const showArea = isAll();
     const count = document.getElementById("tp-count");
+    const dec = document.getElementById("tp-dec").value;
+    const nAcc = tpRows.filter((p) => p.d === 1).length;
     count.replaceChildren(el("b", { text: fmtInt(tpRows.length) }),
-      document.createTextNode(` papers with average ${min === "4.00" ? "= 4.00" : "≥ " + min} in ${areaName}`),
+      document.createTextNode(` ${dec === "1" ? "accepted " : dec === "0" ? "rejected " : ""}papers with average ${min === "4.00" ? "= 4.00" : "≥ " + min} in ${areaName}`),
+      document.createTextNode(tpHasDec && !dec && tpRows.length ? ` · ${pct(nAcc / tpRows.length, 0)} accepted` : ""),
       document.createTextNode(TP.compared_to_previous ? ` · change vs. ${TP.previous_as_of_et}` : ""));
 
     const head = el("tr", null, el("th", { text: "#" }), el("th", { class: "l", text: "Title" }), showArea ? el("th", { class: "l", text: "Area" }) : null,
-      el("th", { text: "Ratings" }), el("th", { text: "Avg" }), TP.compared_to_previous ? el("th", { text: "Change" }) : null);
+      el("th", { text: "Ratings" }), el("th", { text: "Avg" }), TP.compared_to_previous ? el("th", { text: "Change" }) : null,
+      tpHasDec ? el("th", { class: "l", text: "Decision" }) : null);
     const body = el("tbody");
     tpRows.slice(0, tpShown).forEach((p, i) => {
       const a = el("a", { href: forumUrl(p.id), target: "_blank", rel: "noopener", text: p.t });
@@ -481,7 +462,8 @@
       const ratings = el("td", { class: "ratings" }, ...p.r.map((r) => el("span", { class: "chip r" + r, text: String(r) })));
       ratings.setAttribute("aria-label", "Ratings " + p.r.join(", "));
       body.append(el("tr", null, el("td", { class: "rank", text: String(i + 1) }), title,
-        showArea ? el("td", { class: "area", text: TP.areas[p.a] }) : null, ratings, el("td", { text: p.avg.toFixed(2) }), TP.compared_to_previous ? deltaCell(p) : null));
+        showArea ? el("td", { class: "area", text: TP.areas[p.a] }) : null, ratings, el("td", { text: p.avg.toFixed(2) }), TP.compared_to_previous ? deltaCell(p) : null,
+        tpHasDec ? el("td", { class: "l" }, decisionBadge(p)) : null));
     });
     document.getElementById("tp-table").replaceChildren(el("thead", null, head), body);
     const more = document.getElementById("tp-more");
@@ -491,13 +473,11 @@
   }
   function downloadTopCsv() {
     if (!TP) return;
-    const esc = (v) => { const t = String(v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-    const lines = [["submission_number", "title", "primary_area", "ratings", "average", "previous_average", "openreview_url"].join(",")];
-    tpRows.forEach((p) => lines.push([p.n, p.t, TP.areas[p.a], p.r.join(" "), p.avg.toFixed(2), p.prev != null ? p.prev.toFixed(2) : (p.new ? "<" + TP.min_avg.toFixed(2) : ""), forumUrl(p.id)].map(esc).join(",")));
-    const blob = new Blob([lines.join("\n") + "\n"], { type: "text/csv;charset=utf-8" });
-    const a = el("a", { href: URL.createObjectURL(blob), download: `iclr2027_avg_ge_${document.getElementById("tp-min").value}${isAll() ? "" : "_" + selGroup().name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")}.csv` });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    const header = ["submission_number", "title", "primary_area", "ratings", "average", "previous_average"].concat(tpHasDec ? ["decision"] : [], ["openreview_url"]);
+    const rows = tpRows.map((p) => [p.n, p.t, TP.areas[p.a], p.r.join(" "), p.avg.toFixed(2), p.prev != null ? p.prev.toFixed(2) : (p.new ? "<" + TP.min_avg.toFixed(2) : "")]
+      .concat(tpHasDec ? [decisionText(p) || ""] : [], [forumUrl(p.id)]));
+    const dec = document.getElementById("tp-dec").value;
+    downloadCsv(`iclr2027_avg_ge_${document.getElementById("tp-min").value}${dec === "1" ? "_accepted" : dec === "0" ? "_rejected" : ""}${isAll() ? "" : "_" + slug(selGroup().name)}.csv`, header, rows);
   }
   function initTopPapers() {
     const section = document.getElementById("top-papers");
@@ -510,6 +490,9 @@
         return r.json();
       }).then((d) => {
         TP = d;
+        tpHasDec = TP.papers.some((p) => p.d != null);
+        document.getElementById("tp-dec-wrap").hidden = !tpHasDec;
+        document.getElementById("tp-dec").addEventListener("change", () => renderTopPapers(true));
         document.getElementById("tp-min").addEventListener("change", () => renderTopPapers(true));
         document.getElementById("tp-q").addEventListener("input", () => renderTopPapers(true));
         document.getElementById("tp-more").addEventListener("click", () => { tpShown += TP_PAGE; renderTopPapers(false); });
@@ -520,12 +503,7 @@
       });
     };
     // The list is ~1 MB, so only download it when the section is about to be seen.
-    if ("IntersectionObserver" in window && location.hash !== "#top-papers") {
-      const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); load(); } }, { rootMargin: "800px" });
-      io.observe(section);
-    } else {
-      load();
-    }
+    whenNear(section, load);
   }
 
   // ---------- Main ----------

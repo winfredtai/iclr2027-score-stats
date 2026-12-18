@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ICLR 2027 Decisions &amp; Acceptance by Score</title>
+  <meta name="description" content="ICLR 2027 acceptance rates by average review score and primary area, how the mix of ratings and score changes during the rebuttal relate to decisions, from public OpenReview data.">
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="pill">ICLR 2027 · Decisions Released</span>
+    <h1>Decisions &amp; Acceptance by Score</h1>
+    <p class="asof">Data as of <strong id="asof">…</strong> · decisions and reviews from public OpenReview data</p>
+    <nav class="pages" aria-label="Pages">
+      <a href="index.html" id="to-scores">Review scores</a>
+      <a href="accept.html" class="on" aria-current="page">Decisions &amp; acceptance</a>
+    </nav>
+    <nav class="toc">
+      <a href="#overview">Overview</a>
+      <a href="#by-score">Acceptance by score</a>
+      <a href="#by-area">By area</a>
+      <a href="#composition">Rating mix at the same average</a>
+      <a href="#rebuttal">Score changes</a>
+      <a href="#tiers" id="toc-tiers" hidden>Oral / Spotlight</a>
+      <a href="#surprises">Surprising decisions</a>
+      <a href="#notes">Notes</a>
+    </nav>
+    <p class="tiles-cap" id="tiles-cap"></p>
+    <div class="tiles" id="tiles"></div>
+  </header>
+
+  <div class="areabar" id="areabar">
+    <label for="area-sel">Primary area</label>
+    <select id="area-sel"></select>
+    <button type="button" id="area-reset" class="btn" hidden>Show all areas</button>
+    <span class="hint" id="area-hint"></span>
+  </div>
+
+  <section id="overview">
+    <h2>Where every submission ended up</h2>
+    <p class="sub">All submissions, split by outcome. Rates in the tiles above use papers that received a decision; the bar also shows papers that were withdrawn or desk rejected.</p>
+    <div class="legend" id="funnel-legend"></div>
+    <div class="card"><div class="mix funnel" id="funnel"></div></div>
+  </section>
+
+  <section id="by-score">
+    <h2>Acceptance rate by average rating</h2>
+    <p class="sub" id="by-score-sub">Share of decided papers accepted, by interval of the final average rating. The dashed line marks the average at which a logistic fit crosses 50%.</p>
+    <div id="by-score-charts"></div>
+    <h3 class="tbl-title">By exact average</h3>
+    <p class="sub">Each row is one exact average. Averages held by fewer than <span id="avg-min">10</span> papers are hidden.</p>
+    <div class="card table-wrap fit"><table id="avg-table"></table></div>
+  </section>
+
+  <section id="by-area">
+    <h2>Acceptance rate by area</h2>
+    <p class="sub">Accepted ÷ decided papers in each primary area, compared with the same area at ICLR 2026 (same definition). Sorted by the 2027 rate.</p>
+    <div class="legend">
+      <span><span class="sw" style="background: var(--series-1)"></span>ICLR 2027</span>
+      <span><span class="dot-sw"></span>ICLR 2026</span>
+    </div>
+    <div class="card"><div class="hbars" id="area-bars"></div></div>
+    <h3 class="tbl-title">Acceptance rate by area and score interval</h3>
+    <p class="sub">Darker cells mean a higher acceptance rate. Cells with fewer than 10 papers are greyed out. Hover a cell for counts. The 50% line is the average at which the area's logistic fit crosses 50%.</p>
+    <div class="card table-wrap"><table id="heat-table" class="heat"></table></div>
+  </section>
+
+  <section id="composition">
+    <h2>Same average, different ratings</h2>
+    <p class="sub" id="comp-sub">Papers with the same average can have very different sets of ratings. For each borderline average, the acceptance rate of each combination of ratings.</p>
+    <div class="grid-cmp grid-4" id="comp-cards"></div>
+    <h3 class="tbl-title">What else made a difference at the same average?</h3>
+    <p class="sub">Acceptance rate of papers with each property (Yes) and without it (No), at each borderline average. Hover for counts. “–” means fewer than 10 papers.</p>
+    <div class="card table-wrap"><table id="factor-table" class="factor"></table></div>
+  </section>
+
+  <section id="rebuttal">
+    <h2>Did score changes after Nov 17 matter?</h2>
+    <p class="sub" id="reb-sub">Change in each paper's ratings between the earliest saved snapshot and the final scores, for papers with the same number of reviews in both.</p>
+    <div class="card finding" id="reb-finding"></div>
+    <div class="card panel">
+      <h3>Acceptance rate by Nov 17 average and later change</h3>
+      <div class="meta" id="reb-meta"></div>
+      <div class="legend" id="reb-legend"></div>
+      <div class="chart" id="reb-chart"></div>
+    </div>
+    <h3 class="tbl-title">From Nov 17 average to final average</h3>
+    <p class="sub">Papers with exactly 3 reviews, so both averages fall on thirds. Rows: average on Nov 17. Columns: final average. Each cell is the acceptance rate; outlined cells are papers whose average did not change. Cells with fewer than 10 papers are greyed out.</p>
+    <div class="card table-wrap"><table id="path-table" class="heat"></table></div>
+  </section>
+
+  <section id="tiers" hidden>
+    <h2>Oral and spotlight papers</h2>
+    <p class="sub">Accepted papers by presentation tier and average rating.</p>
+    <div class="tiles" id="tier-tiles"></div>
+    <div class="card table-wrap" style="margin-top: 14px"><table id="tier-table"></table></div>
+  </section>
+
+  <section id="surprises" class="lookup">
+    <h2>Surprising decisions</h2>
+    <p class="sub" id="sp-sub">Accepted papers with low averages and rejected papers with high averages. Click a title to read the meta-review on OpenReview.</p>
+    <div class="card">
+      <form id="sp-form" onsubmit="return false">
+        <div class="toggle" role="group" aria-label="List">
+          <button type="button" id="sp-low" class="on">Accepted, low average</button>
+          <button type="button" id="sp-high">Rejected, high average</button>
+        </div>
+        <label>Search titles
+          <input id="sp-q" type="search" placeholder="e.g. diffusion" class="wide">
+        </label>
+        <button type="button" id="sp-csv" class="btn">Download CSV</button>
+      </form>
+      <p class="tp-count" id="sp-count" aria-live="polite">Loading…</p>
+      <div class="table-wrap"><table id="sp-table" class="papers"></table></div>
+      <div class="tp-more"><button type="button" id="sp-more" class="btn" hidden>Show more</button></div>
+    </div>
+  </section>
+
+  <section id="notes">
+    <h2>Notes</h2>
+    <div class="card">
+      <ul class="notes">
+        <li><b>Decisions.</b> Read from each paper's public decision on OpenReview: Accept, Conditional Accept or Reject. Conditional accepts (<span id="n-cond">a handful</span>) count as accepted everywhere on this page.</li>
+        <li><b>Acceptance rate.</b> The headline rate is accepted ÷ papers that received a decision. “Of all submissions” is accepted ÷ (decided + withdrawn), with desk rejects excluded, the definition used for the ICLR 2026 reference figures. ICLR 2026 comparisons always use the matching definition.</li>
+        <li><b>Average rating.</b> The unweighted mean of a paper's final overall ratings (1–4), rounded to two decimals. Score intervals are one-third wide and start at the possible 3-review averages, as on the main page.</li>
+        <li><b>50% line.</b> A logistic regression of the decision on the average rating, fitted separately for all areas and for each area. The 50% line is the average where the fitted acceptance probability is 50%. It describes past decisions; it is not a rule ACs applied.</li>
+        <li><b>Score changes.</b> The earliest saved snapshot of ratings is from <span id="n-base">Nov 17, 2026</span>, one day before the author–reviewer discussion ended. Reviews were released on Nov 5, so rating changes between Nov 5 and Nov 17 are not captured, and papers that gained or lost a review after Nov 17 are left out of this section. “+1 point” means the ratings summed one point higher, for example one reviewer moving from 2 to 3 (+0.33 on a 3-review average).</li>
+        <li><b>Rating mix.</b> At a fixed average, combinations are sorted ratings, e.g. 3 3 2. Combinations with few papers are hidden; the counts are shown so small groups can be judged.</li>
+        <li><b>Correlation, not cause.</b> Everything here compares groups of past decisions. ACs read the reviews, the discussion and the paper, so a property that goes with a higher acceptance rate did not necessarily cause it.</li>
+        <li id="note-tiers"><b>Oral and spotlight.</b> ICLR has not announced presentation tiers yet. This page will add a tier breakdown automatically once OpenReview publishes them.</li>
+      </ul>
+    </div>
+  </section>
+
+  <footer>
+    Unofficial; not affiliated with ICLR or OpenReview. Data from the public OpenReview API.
+    <span id="footer-asof"></span>
+  </footer>
+</div>
+<div id="tooltip" role="status"></div>
+<script src="assets/common.js"></script>
+<script src="assets/accept.js"></script>
+</body>
+</html>
